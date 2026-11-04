@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lyria RealTime — Live music</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Outfit:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="noise" aria-hidden="true"></div>
+    <header class="header">
+      <p class="eyebrow">Gemini API · Lyria RealTime</p>
+      <h1>Live music from text</h1>
+    </header>
+
+    <main class="panel">
+      <div class="field hidden" aria-hidden="true">
+        <label for="model">Model (not used — RealTime)</label>
+        <select id="model" name="model" disabled>
+          <option value="lyria-realtime">Lyria RealTime (via WebSocket)</option>
+        </select>
+      </div>
+
+      <div class="field hidden" id="wavRow">
+        <label class="checkbox">
+          <input type="checkbox" id="wav" />
+          <span>Pro: output WAV (default is MP3)</span>
+        </label>
+      </div>
+
+      <section class="advanced-panel hidden" aria-labelledby="advanced-heading" aria-hidden="true">
+        <div class="advanced-head">
+          <span class="advanced-icon" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="6" y="8" width="4" height="20" rx="1" stroke="currentColor" stroke-width="1.5" />
+              <rect x="16" y="14" width="4" height="14" rx="1" stroke="currentColor" stroke-width="1.5" />
+              <rect x="26" y="11" width="4" height="17" rx="1" stroke="currentColor" stroke-width="1.5" />
+              <rect x="4" y="12" width="8" height="2" rx="0.5" fill="currentColor" />
+              <rect x="14" y="20" width="8" height="2" rx="0.5" fill="currentColor" />
+              <rect x="24" y="16" width="8" height="2" rx="0.5" fill="currentColor" />
+            </svg>
+          </span>
+          <h2 id="advanced-heading" class="advanced-title">Advanced controls</h2>
+        </div>
+        <p class="advanced-lede">
+          These shape the <strong>music</strong> (they are turned into extra instructions in your prompt — not API
+          sampling knobs). Use the main prompt for the overall idea; blend a second line to hybridize styles.
+        </p>
+
+        <div class="field advanced-field">
+          <label for="advKey">Key</label>
+          <select id="advKey" name="advKey">
+            <option value="">Not specified</option>
+            <optgroup label="Major">
+              <option>C major</option>
+              <option>G major</option>
+              <option>D major</option>
+              <option>A major</option>
+              <option>E major</option>
+              <option>F major</option>
+              <option>Bb major</option>
+              <option>Eb major</option>
+            </optgroup>
+            <optgroup label="Minor">
+              <option>A minor</option>
+              <option>E minor</option>
+              <option>D minor</option>
+              <option>B minor</option>
+              <option>G minor</option>
+              <option>C minor</option>
+              <option>F# minor</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <div class="fader-row" role="group" aria-label="Musical faders">
+          <div class="fader">
+            <span class="fader-val" id="advBpmVal">120</span>
+            <input
+              type="range"
+              id="advBpm"
+              class="fader-input"
+              min="60"
+              max="200"
+              step="1"
+              value="120"
+              aria-label="Tempo BPM"
+            />
+            <span class="fader-label">Tempo (BPM)</span>
+            <label class="checkbox fader-check">
+              <input type="checkbox" id="advUseBpm" />
+              <span>Add to prompt</span>
+            </label>
+          </div>
+          <div class="fader">
+            <span class="fader-val" id="advDensityVal">50</span>
+            <input
+              type="range"
+              id="advDensity"
+              class="fader-input"
+              min="0"
+              max="100"
+              step="1"
+              value="50"
+              aria-label="Density"
+            />
+            <span class="fader-label">Density</span>
+          </div>
+          <div class="fader">
+            <span class="fader-val" id="advBrightnessVal">50</span>
+            <input
+              type="range"
+              id="advBrightness"
+              class="fader-input"
+              min="0"
+              max="100"
+              step="1"
+              value="50"
+              aria-label="Brightness"
+            />
+            <span class="fader-label">Brightness</span>
+          </div>
+        </div>
+
+        <div class="field advanced-field">
+          <label for="advMood">Mood</label>
+          <select id="advMood" name="advMood">
+            <option value="">Not specified</option>
+            <option>Calm / gentle</option>
+            <option>Epic / cinematic</option>
+            <option>Joyful / uplifting</option>
+            <option>Melancholic</option>
+            <option>Tense / driving</option>
+            <option>Mysterious</option>
+            <option>Playful / quirky</option>
+            <option>Aggressive / heavy</option>
+          </select>
+        </div>
+
+        <div class="field advanced-field">
+          <label for="advMoodExtra">Mood notes (optional)</label>
+          <input
+            type="text"
+            id="advMoodExtra"
+            class="adv-inline-input"
+            placeholder="e.g. late-night, hopeful, nostalgic…"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="field advanced-field">
+          <label for="advInstruments">Instruments &amp; palette (optional)</label>
+          <input
+            type="text"
+            id="advInstruments"
+            class="adv-inline-input"
+            placeholder="e.g. fretless bass, analog pads, brushed drums…"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="blend-block">
+          <label class="checkbox blend-head">
+            <input type="checkbox" id="advBlendEnable" />
+            <span>Blend with a second prompt (genre / style mix)</span>
+          </label>
+          <div class="blend-fields" id="advBlendFields">
+            <div class="field advanced-field">
+              <label for="advBlendPrompt">Second prompt</label>
+              <textarea id="advBlendPrompt" rows="3" placeholder="e.g. 1990s jungle breakbeats…"></textarea>
+            </div>
+            <div class="field advanced-field">
+              <label
+                >Second prompt weight <span class="knob-val" id="advBlendPctVal">35</span>%</label
+              >
+              <input type="range" id="advBlendPct" min="5" max="80" step="1" value="35" />
+              <p class="blend-hint">Higher = more influence from the second line; the rest stays with your main prompt.</p>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" id="advReset" class="btn ghost adv-reset">Reset advanced controls</button>
+      </section>
+
+      <div class="field hidden" aria-hidden="true">
+        <label for="prompt">Main prompt (not used — each track has its own prompt)</label>
+        <textarea id="prompt" rows="4" placeholder="Unused in RealTime UI." disabled></textarea>
+      </div>
+
+      <details class="mix-panel dev-panel hidden" aria-hidden="true">
+        <summary class="mix-summary">Model API (temperature, sampling, seed…)</summary>
+        <p class="mix-hint">
+          Technical Gemini <code>generationConfig</code> options. Leave off unless you need them; Lyria may reject
+          some fields. Leave <strong>Seed</strong> empty to use the session seed.
+        </p>
+        <label class="checkbox mix-toggle">
+          <input type="checkbox" id="mixUseCustom" />
+          <span>Send model tuning with each request</span>
+        </label>
+        <div class="knob-grid">
+          <div class="knob">
+            <label class="knob-label"
+              >Temperature <span class="knob-val" id="mixTemperatureVal">1</span></label
+            >
+            <input type="range" id="mixTemperature" min="0" max="2" step="0.05" value="1" />
+          </div>
+          <div class="knob">
+            <label class="knob-label">Top P <span class="knob-val" id="mixTopPVal">0.95</span></label>
+            <input type="range" id="mixTopP" min="0" max="1" step="0.01" value="0.95" />
+          </div>
+          <div class="knob">
+            <label class="knob-label"
+              >Top K <span class="knob-val" id="mixTopKVal">40</span> <span class="knob-hint">(0 = omit)</span></label
+            >
+            <input type="range" id="mixTopK" min="0" max="100" step="1" value="40" />
+          </div>
+          <div class="knob">
+            <label class="knob-label"
+              >Max output tokens <span class="knob-val" id="mixMaxOutTokensVal">2048</span></label
+            >
+            <input type="range" id="mixMaxOutTokens" min="256" max="8192" step="256" value="2048" />
+          </div>
+          <div class="knob">
+            <label class="knob-label"
+              >Candidate count <span class="knob-val" id="mixCandidateCountVal">1</span></label
+            >
+            <input type="range" id="mixCandidateCount" min="1" max="4" step="1" value="1" />
+          </div>
+          <div class="knob">
+            <label class="knob-label"
+              >Presence penalty <span class="knob-val" id="mixPresenceVal">0</span></label
+            >
+            <input type="range" id="mixPresence" min="-2" max="2" step="0.1" value="0" />
+          </div>
+          <div class="knob">
+            <label class="knob-label"
+              >Frequency penalty <span class="knob-val" id="mixFrequencyVal">0</span></label
+            >
+            <input type="range" id="mixFrequency" min="-2" max="2" step="0.1" value="0" />
+          </div>
+          <div class="knob knob-seed">
+            <label class="knob-label" for="mixSeed">Manual seed (optional)</label>
+            <input
+              type="number"
+              id="mixSeed"
+              class="mix-seed-input"
+              min="0"
+              max="2147483647"
+              placeholder="Session seed"
+            />
+          </div>
+        </div>
+        <button type="button" id="mixReset" class="btn ghost mix-reset">Reset model tuning</button>
+      </details>
+
+      <div class="actions">
+        <button type="button" id="addTrack" class="btn primary">Add track</button>
+        <button type="button" id="stopAll" class="btn secondary" disabled>Stop all</button>
+        <button type="button" id="startRecording" class="btn ghost">Start recording</button>
+        <button type="button" id="stopRecording" class="btn secondary" disabled>Stop recording</button>
+        <a id="downloadRecording" class="btn ghost hidden" href="#" download="lyria-mix.webm">Download recording</a>
+      </div>
+
+      <div class="gen-visual" id="genVisual" aria-hidden="true">
+        <p class="gen-visual-caption">Connecting / streaming Lyria RealTime…</p>
+        <div class="gen-visual-bars">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <p id="status" class="status" role="status"></p>
+
+      <section id="result" class="result">
+        <h2>Tracks</h2>
+        <p class="player-hint">
+          Each row is one RealTime session. Press <strong>Start</strong> on a track after editing prompt and controls.
+        </p>
+        <div class="layer-sync-controls">
+          <label class="checkbox">
+            <input type="checkbox" id="syncTempo" checked />
+            <span>Tempo synced</span>
+          </label>
+          <label class="checkbox">
+            <input type="checkbox" id="syncKey" checked />
+            <span>Key synced</span>
+          </label>
+        </div>
+        <div id="layers" class="layers"></div>
+        <div class="download-row hidden" aria-hidden="true">
+          <a id="download" class="btn ghost" href="#" download="lyria-output.mp3">Download (clip mode only)</a>
+        </div>
+        <div id="lyrics" class="lyrics hidden" aria-hidden="true"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>
+        Docs:
+        <a href="https://ai.google.dev/gemini-api/docs/music-generation" target="_blank" rel="noopener"
+          >Music generation (Gemini / Lyria)</a
+        >
+      </p>
+      <p class="footer-note">Personal / non-commercial experiment — not a product or service offering.</p>
+    </footer>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>
