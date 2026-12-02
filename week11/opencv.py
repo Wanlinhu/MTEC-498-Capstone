@@ -1,74 +1,73 @@
 #!/usr/bin/env python3
 """
-opencv.py — 用 OpenCV 从玻璃桌下方读沙盘，通过 OSC 发给 Max。
+opencv.py — reads the sand tray from under the glass table with OpenCV and sends it to Max over OSC.
 
-读三样东西:
-  1. 沙具（教过的）: 按颜色 + 轮廓 + 大小认出是哪个沙具 → 名字、位置、大小
-     比背景亮或暗都能认（--polarity both，默认）；只要暗的用 dark，只要亮的用 light
-  2. 沙子: 和"背景"比，哪里被推开/堆起来了 → 每个格子的变化量
-  3. 沙具颜色（可选，加 --colors 才开）: 底座颜色 → 位置
+Reads three things:
+  1. Objects (the ones you've taught): recognized by color + outline + size → name, position, size
+     Works whether they are brighter or darker than the background (--polarity both, the default);
+     use dark for darker-only, light for brighter-only
+  2. Sand: compared with the "background", where sand was pushed away / piled up → amount of change per grid cell
+  3. Object colors (optional, only with --colors): base color → position
 
-怎么教沙具:
-  1. 拿走所有东西（手也拿开），把沙抹平，按 b 拍背景
-  2. 只放一个沙具，等它在画面上出现灰色轮廓，按 t
-  3. 到终端里输入名字（英文，比如 tree），回车
-  4. 同一个沙具转几个角度、换几个位置多教几次，认得更稳
-  人和物: 所有人物都教成同一个名字 person。其他东西不用教——
-  凡是看到了、静止 1 秒、又不是 person 的，都算"物"(thing)。
-  教过的存在脚本旁边的 objects.json，下次打开还在。按 u 撤销最近一次教的。
-  按键要在预览窗口里按（先点一下窗口），在编辑器里按会把字母打进代码。
+How to teach objects:
+  1. Remove everything (hands too), smooth the sand, press b to capture the background
+  2. Place a single object, wait until a gray outline appears around it, press t
+  3. Type its name in the terminal (English, e.g. tree), press Enter
+  4. Teach the same object several times at different angles and positions for more reliable recognition
+  People and things: teach every human figure under the same name, person. Nothing else needs teaching —
+  anything that is seen, stays still for 1 second, and isn't a person counts as a "thing".
+  Taught objects are saved in objects.json next to this script and are still there next time. Press u to undo the last one.
+  Press keys in the preview window (click it first); pressing them in the editor types the letters into your code.
 
-残影: 拍背景时画面里有东西、后来拿走了，空出来的地方看起来就像一个同样形状的沙具。
-  现在会自动发现并把那块背景补掉（终端打印 [背景] 发现残影…）。不想要就加 --no-heal。
+Ghosts: if something was in the frame when the background was captured and was removed later,
+  the empty spot looks like an object of the same shape.
+  These are now detected and patched out of the background automatically (the terminal prints [background] Ghost found…).
+  Add --no-heal to turn this off.
 
-发出的 OSC（默认 127.0.0.1:7400，Max 里用 [udpreceive 7400] 接）:
-  /object/<名字>/on     f f      这个沙具刚放上去（x y）—— 用来触发音符
-  /object/<名字>/off             这个沙具刚拿走
-  /object/<名字>/count  i        现在有几个
-  /object/<名字>/together i      1 = 有两个同名的靠在一起（比如两棵 tree → 森林），0 = 没有
-  /object/<名字>        i f f f  第 i 个: x y（0-1，左上为 0 0）和大小（占画面比例）
-  /person/on   i f f             有个"人"放上了: 编号 x y（编号 1-4，拿走前一直是它的）
-  /person/off  i                 这个编号的人拿走了
-  /person      i f f f           连续: 编号 x y 大小
-  /thing/on, /thing/off, /thing  同上，给"物"用（编号 1-8）
-  /person/count i, /thing/count i   现在有几个
-  /sand/total           f        整盘沙被改变的比例 0-1
-  /sand/motion          f        此刻沙在动的程度 0-1（数值通常很小，在 Max 里用 [scale] 放大）
-  /sand/grid            f f ...  每个格子的变化量 0-1（默认 4x4 = 16 个数，从左上开始逐行）
-  /figure/<颜色>/count, /figure/<颜色>   颜色识别（只有加 --colors 才发）
+OSC messages sent (default 127.0.0.1:7400; receive them in Max with [udpreceive 7400]):
+  /object/<name>/on     f f      this object was just placed (x y) — use it to trigger notes
+  /object/<name>/off             this object was just removed
+  /object/<name>/count  i        how many there are right now
+  /object/<name>/together i      1 = two with the same name are close together (e.g. two trees → a forest), 0 = not
+  /object/<name>        i f f f  the i-th one: x y (0-1, top-left is 0 0) and size (fraction of the frame)
+  /person/on   i f f             a "person" was placed: id x y (id 1-4, kept until it is removed)
+  /person/off  i                 the person with this id was removed
+  /person      i f f f           continuous: id x y size
+  /thing/on, /thing/off, /thing  same as above, for "things" (id 1-8)
+  /person/count i, /thing/count i   how many there are right now
+  /sand/total           f        fraction of the whole tray that has changed, 0-1
+  /sand/motion          f        how much the sand is moving right now, 0-1 (usually very small; scale it up in Max with [scale])
+  /sand/grid            f f ...  amount of change per cell, 0-1 (default 4x4 = 16 values, row by row from the top-left)
+  /figure/<color>/count, /figure/<color>   color detection (only sent with --colors)
 
-用法:
-  python opencv.py --list                    # 看看有哪些相机编号
-  python opencv.py --camera 1 --mirror       # 打开 1 号相机，左右镜像
+Usage:
+  python opencv.py --list                    # see which camera numbers are available
+  python opencv.py --camera 1 --mirror       # open camera 1, mirrored left-right
 
-按键也可以在终端里打: 输入字母再按回车，比如  t  回车。
-教的时候可以一步到位:  t person  回车（教成 person），不用再等它问名字。
+Keys in the preview window:
+  t  teach: remember the object in the frame (type its name in the terminal)
+  u  undo the last thing taught
+  x  forget everything and start teaching again
+  b  recapture the background (smooth the sand and remove objects and hands first)
+  m  mirror left-right
+  g  show/hide the blue overlay of sand changes
+  q  quit
+  left-click the image  prints the HSV color of that point in the terminal (for tuning colors)
 
-预览窗口里的按键（或终端里输入 + 回车）:
-  t  教: 把画面里的沙具记下来（名字在终端里输入）
-  u  撤销最近一次教的
-  x  全部忘掉，重新教
-  b  重新拍背景（先把沙抹平、拿走沙具和手再按）
-  m  左右镜像
-  g  显示/隐藏沙子变化的蓝色叠加
-  q  退出
-  鼠标左键点画面  在终端打印那一点的 HSV 颜色（调颜色用）
-
-画面上:
-  青色轮廓 + 名字   认出来了
-  灰色轮廓 + "?"    看到了东西但不认识（后面的数字是和最像的那个差多少，越小越像）
+On screen:
+  cyan outline + name   recognized
+  gray outline + "?"    something is there but not recognized (the number after it is how far it is
+                        from the closest match; smaller = more similar)
 """
 
 import argparse
 import json
 import math
 import os
-import queue
 import re
 import socket
 import struct
 import sys
-import threading
 import time
 
 import cv2
@@ -301,48 +300,25 @@ class Tracker:
         unused = list(self.tracks)
         for c in candidates:
             c["track"] = None
-        todo = [c for c in candidates
-                if self.all_people or not c.get("name") or c["name"] in self.person_names]
-        # 先把"看到的东西"和"已有的编号"配对: 离得最近的先配。
-        # 已经有编号的只认大小差不多的，免得旁边的碎沙块把拿走的东西"顶替"住。
-        pairs = []
-        for c in todo:
-            for t in self.tracks:
+        for c in sorted(candidates, key=lambda c: c["area"], reverse=True):
+            if not self.all_people and c.get("name") and c["name"] not in self.person_names:
+                continue      # 有自己名字的沙具（tree 等）走 /object/<名字>，不算"物"
+            best, best_d = None, self.join
+            for t in unused:
                 d = math.hypot(c["x"] - t["x"], c["y"] - t["y"])
-                if d >= self.join:
-                    continue
-                if t["slot"] and not (0.4 < c["area"] / max(t["area"], 1e-9) < 2.5):
-                    continue
-                pairs.append((d, id(c), id(t), c, t))
-        paired = {}
-        for d, _, _, c, t in sorted(pairs, key=lambda p: p[0]):
-            if id(c) in paired or t not in unused:
-                continue
-            paired[id(c)] = t
-            unused.remove(t)
-        for c in sorted(todo, key=lambda c: c["area"], reverse=True):
-            best = paired.get(id(c))
+                if d < best_d:
+                    best, best_d = t, d
             if best is None:
                 best = {"kind": None, "slot": None, "x": c["x"], "y": c["y"], "area": c["area"],
                         "ax": c["x"], "ay": c["y"], "at": now, "seen": now,
                         "votes": {"person": 0, "thing": 0}}
                 self.tracks.append(best)
+            else:
+                unused.remove(best)
             t = best
             t.update(x=c["x"], y=c["y"], area=c["area"], seen=now)
             c["track"] = t
             if t["slot"]:
-                # 已经有编号的东西: 如果连续半秒都被认成另一类（比如刚教完），就换过去
-                now_kind = "person" if self.all_people or c.get("name") in self.person_names else "thing"
-                if now_kind == t["kind"]:
-                    t["switch_at"] = None
-                elif t.get("switch_at") is None:
-                    t["switch_at"] = now
-                elif now - t["switch_at"] >= 0.5:
-                    slot = self._free_slot(now_kind)
-                    if slot:
-                        events.append((t["kind"], "off", dict(t)))
-                        t.update(kind=now_kind, slot=slot, switch_at=None)
-                        events.append((now_kind, "on", t))
                 continue
             if math.hypot(t["x"] - t["ax"], t["y"] - t["ay"]) > self.still:   # 还在动: 重新计时
                 t.update(ax=t["x"], ay=t["y"], at=now, votes={"person": 0, "thing": 0})
@@ -477,7 +453,6 @@ class SandReader:
         mask = self.object_mask(gray)
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
         h, w = gray.shape
-        self.n_contours = len(contours)
         out, rejected = [], []
         cur_edges = self.edges(gray) if contours and self.heal else None
         for c in contours:
@@ -749,7 +724,7 @@ def explain_nothing(reader):
     print("  按键要在预览窗口里按，别在编辑器里按。")
 
 
-def teach(library, candidates, show, reader, ask=input, name=None):
+def teach(library, candidates, show, reader):
     if not candidates:
         explain_nothing(reader)
         return
@@ -757,7 +732,7 @@ def teach(library, candidates, show, reader, ask=input, name=None):
     if len(candidates) > 1:
         print(f"[教] 画面里有 {len(candidates)} 个东西，教的是最大的那个（白色粗框）。")
     show(c)
-    raw = name or ask("[教] 这是什么？人物请输入 person，回车（直接回车 = 取消）: ").strip()
+    raw = input("[教] 这是什么？人物请输入 person，回车（直接回车 = 取消）: ").strip()
     if not raw:
         print("[教] 取消了")
         return
@@ -790,7 +765,7 @@ def main():
     ap.add_argument("--keep-edge", action="store_true", help="碰到画面边的东西也算（默认不算，过滤手）")
     ap.add_argument("--no-heal", action="store_true",
                     help="关掉残影自动修补（默认开: 拍背景时在、后来拿走的东西会自动从背景里补掉）")
-    ap.add_argument("--person-names", default="person,human",
+    ap.add_argument("--person-names", default="person",
                     help="哪些教过的名字算人（逗号分开）。其他看到的东西都算物")
     ap.add_argument("--all-people", action="store_true",
                     help="看到的每个东西都算人（不用教，认不认得出都一样）")
@@ -871,22 +846,8 @@ def main():
                              if e == cv2.EVENT_LBUTTONDOWN else None, click)
 
     print(f"OSC → {args.host}:{args.port}   t 教, u 撤销, x 全部忘掉, b 重拍背景, m 镜像, g 叠加, q 退出")
-    print("这些键可以在预览窗口里按，也可以在这个终端里输入再回车（比如: t person 回车）。")
-
-    # 终端输入: 后台一行一行读，主循环里取出来当按键用
-    typed = queue.Queue()
-
-    def read_terminal():
-        for line in sys.stdin:
-            typed.put(line.strip())
-    threading.Thread(target=read_terminal, daemon=True).start()
-
-    def ask(prompt):
-        print(prompt, end="", flush=True)
-        return typed.get()
     frame_count, last_send, fps, t_prev = 0, 0.0, 0.0, time.time()
     warmup = 30 if cap is not None else 0
-    last_slow = 0.0
 
     while True:
         if cap is not None:
@@ -903,13 +864,7 @@ def main():
             reader.set_background(frame)
             print("[背景] 已自动拍好。如果拍的时候画面里有东西，拿走后按 b 重拍。")
 
-        t_frame = time.time()
         hsv, figures, cands, objects, changed = reader.process(frame, library, args.colors, tracker)
-        took = time.time() - t_frame
-        if took > 0.2 and t_frame - last_slow > 2:      # 卡的时候说一声，方便找原因
-            last_slow = t_frame
-            print(f"[慢] 这一帧算了 {took:.2f} 秒（画面里有 {getattr(reader, 'n_contours', 0)} 块东西，"
-                  f"其中 {len(cands)} 块算沙具）")
         messenger.events(objects, library.names(), figures)
         messenger.track_events(reader.track_events, tracker)
 
@@ -934,14 +889,6 @@ def main():
                   f"obj {reader.polarity} | taught {len(library.names())} | {fps:.0f} fps")
         cv2.imshow(win, draw(frame, reader, cands, figures, changed, show_sand, status))
         key = cv2.waitKey(1) & 0xFF
-        teach_name = None
-        if key == 255 and not typed.empty():      # 没按键 → 看终端里有没有输入
-            words = typed.get().split()
-            if words and words[0].lower() in ("t", "u", "x", "b", "m", "g", "q"):
-                key = ord(words[0].lower())
-                teach_name = words[1] if len(words) > 1 else None
-            elif words:
-                print("没看懂。可以输入: t（教）, t 名字, u, x, b, m, g, q")
         if key in (ord("q"), 27):
             break
         elif key == ord("t"):
@@ -949,7 +896,7 @@ def main():
                 cv2.imshow(win, draw(frame, reader, cands, figures, changed, show_sand,
                                      "TEACHING - type the name in the terminal", highlight=c))
                 cv2.waitKey(1)
-            teach(library, cands, show, reader, ask, teach_name)
+            teach(library, cands, show, reader)
         elif key == ord("x"):
             print(f"[教] 全部忘掉了（{library.clear()} 个样本）。现在可以重新教。")
         elif key == ord("u"):
