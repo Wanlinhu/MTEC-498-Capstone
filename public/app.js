@@ -20,6 +20,35 @@ const OSC_FIGURE_TRACK_MAP = {
   person: 4,
 };
 
+// --- Sandplay: "person" figures -------------------------------------------
+// Each person placed on the tray gets a slot (1..4) from opencv.py:
+//   /person/on  <slot> <x> <y>   -> that slot's track fades in
+//   /person/off <slot>           -> it fades out, then gets a NEW random prompt
+// The new prompt is sent while the track is silent, so by the time the next
+// person is placed the track is already playing something different.
+// Slot N plays on Track PERSON_SLOT_TRACKS[N-1]. Track 1 stays the background.
+const PERSON_SLOT_TRACKS = [2, 3, 4, 5];
+const PERSON_VOLUME = 0.9;
+const PERSON_FADE_IN_MS = 1500;
+const PERSON_FADE_OUT_MS = 2500;
+// Instruments / timbres only — the style comes from Track 1 (and Sync key/tempo).
+const PERSON_PROMPTS = [
+  "solo cello, warm, slow legato, no drums",
+  "music box melody, delicate, sparse, no drums",
+  "soft flute, breathy, gentle phrases, no drums",
+  "kalimba, gentle plucks, intimate, no drums",
+  "felt piano, sparse notes, close and quiet, no drums",
+  "harp arpeggios, airy, slow, no drums",
+  "vibraphone, soft mallets, long sustain, no drums",
+  "clarinet, mellow, lyrical, no drums",
+  "nylon string guitar, fingerpicked, calm, no drums",
+  "glass harmonica, shimmering, slow, no drums",
+  "marimba, soft and round, simple pattern, no drums",
+  "bowed strings pad, warm, slow swells, no drums",
+];
+const personSlots = new Map(); // slot -> { active, prompt, swapTimer }
+let personPrimePromise = null;
+
 const statusEl = document.getElementById("status");
 const layersEl = document.getElementById("layers");
 const addTrackBtn = document.getElementById("addTrack");
@@ -232,7 +261,11 @@ function rampTrackVolume(track, target, durationMs) {
   if (!track) return;
   const to = clamp01(target);
   track._oscVolumeTarget = to;
-  if (track._oscVolumeRaf) return;
+  if (track._oscVolumeRaf) {
+    // restart from the current level so a new fade gets its own full duration
+    cancelAnimationFrame(track._oscVolumeRaf);
+    track._oscVolumeRaf = null;
+  }
   const from = Number.parseFloat(track.el.volume.value) || 0;
   const start = performance.now();
   const duration = Math.max(20, Number(durationMs) || 120);
@@ -296,6 +329,100 @@ async function primeFigureTracksOnce() {
     }
   })();
   await oscPrimePromise;
+}
+
+function pickPersonPrompt(avoid) {
+  const inUse = new Set([...personSlots.values()].map((s) => s.prompt));
+  let pool = PERSON_PROMPTS.filter((p) => !inUse.has(p) && p !== avoid);
+  if (!pool.length) pool = PERSON_PROMPTS.filter((p) => p !== avoid);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function getPersonSlot(slot) {
+  let state = personSlots.get(slot);
+  if (!state) {
+    state = { active: false, prompt: "", swapTimer: null };
+    personSlots.set(slot, state);
+  }
+  return state;
+}
+
+function setPersonPrompt(slot, track) {
+  const state = getPersonSlot(slot);
+  state.prompt = pickPersonPrompt(state.prompt);
+  track.el.prompt.value = state.prompt;
+  track.sendPromptDebounced(); // no-op if the track is not streaming yet; start() uses the textarea
+}
+
+/** Create the person tracks, give each a random prompt, start them silent. */
+async function primePersonTracksOnce() {
+  if (personPrimePromise) {
+    await personPrimePromise;
+    return;
+  }
+  personPrimePromise = (async () => {
+    ensureTrackCount(Math.max(...PERSON_SLOT_TRACKS));
+    await ensureAudioContext();
+    for (let i = 0; i < PERSON_SLOT_TRACKS.length; i += 1) {
+      const track = getTrackByDisplayIndex(PERSON_SLOT_TRACKS[i]);
+      if (!track) continue;
+      track.el.volume.value = "0";
+      track.volume = 0;
+      track.applyGain();
+      setPersonPrompt(i + 1, track);
+      await track.start();
+      await sleep(80);
+    }
+  })();
+  await personPrimePromise;
+}
+
+async function handlePersonOsc(action, slotRaw) {
+  const slot = Math.trunc(Number(slotRaw));
+  if (!(slot >= 1 && slot <= PERSON_SLOT_TRACKS.length)) return;
+  await primePersonTracksOnce();
+  const track = getTrackByDisplayIndex(PERSON_SLOT_TRACKS[slot - 1]);
+  if (!track) return;
+  const state = getPersonSlot(slot);
+  clearTimeout(state.swapTimer);
+  state.swapTimer = null;
+  if (action === "on") {
+    state.active = true;
+    if (!track.ws) await track.start(); // session dropped: reconnect
+    rampTrackVolume(track, PERSON_VOLUME, PERSON_FADE_IN_MS);
+    return;
+  }
+  state.active = false;
+  rampTrackVolume(track, 0, PERSON_FADE_OUT_MS);
+  state.swapTimer = setTimeout(() => {
+    state.swapTimer = null;
+    if (!state.active) setPersonPrompt(slot, track);
+  }, PERSON_FADE_OUT_MS + 300);
+}
+
+function addSandplayPrepareButton() {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn secondary";
+  btn.textContent = "Prepare sandplay tracks";
+  btn.style.position = "fixed";
+  btn.style.left = "12px";
+  btn.style.bottom = "12px";
+  btn.style.zIndex = "9999";
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await primePersonTracksOnce();
+      btn.textContent = "Sandplay tracks ready";
+      setStatus("Person tracks are streaming silently. Start Track 1 as the background.");
+    } catch (err) {
+      console.error("prime person tracks failed", err);
+      personPrimePromise = null;
+      btn.disabled = false;
+      setStatus("Could not start the person tracks.", true);
+    }
+  });
+  document.body.appendChild(btn);
 }
 
 function setStatus(msg, isError = false) {
@@ -536,6 +663,10 @@ async function handleOscMessage(msg) {
   if (address === "/figure") {
     const [name, value] = args;
     await handleFigureOsc(name, value);
+    return;
+  }
+  if (address === "/person/on" || address === "/person/off") {
+    await handlePersonOsc(address.endsWith("/on") ? "on" : "off", args[0]);
     return;
   }
   if (address === "/sand/motion") {
@@ -1300,6 +1431,7 @@ fetch("/api/health")
   .catch(() => {});
 
 ensureOscHud();
+addSandplayPrepareButton();
 connectOscControlWs();
 startFigureStaleWatchdog();
 
